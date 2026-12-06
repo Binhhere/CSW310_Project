@@ -18,9 +18,9 @@ public class Compressor {
     public static class Region {
         public int x, y, z;
         public int w, h, d;
-        public byte label;
+        public short label;
 
-        public Region(int x, int y, int z, int w, int h, int d, byte label) {
+        public Region(int x, int y, int z, int w, int h, int d, short label) {
             this.x = x;
             this.y = y;
             this.z = z;
@@ -38,7 +38,7 @@ public class Compressor {
     public static class Model {
         public int X, Y, Z;
         public int px, py, pz;
-        public byte[] grid; // size X * Y * Z
+        public short[] grid; // size X * Y * Z
 
         public int idx(int x, int y, int z) {
             return (z * Y + y) * X + x;
@@ -78,7 +78,7 @@ public class Compressor {
     public static List<Region> compress(Model model) {
         int X = model.X, Y = model.Y, Z = model.Z;
         int px = model.px, py = model.py, pz = model.pz;
-        byte[] grid = model.grid;
+        short[] grid = model.grid;
 
         int numBlocksX = X / px;
         int numBlocksY = Y / py;
@@ -96,7 +96,7 @@ public class Compressor {
         TinyCover.resetGlobalBudget();
         BlockCache.clear();
         List<Region> totalRegions = new ArrayList<>(Math.min(X * Y * Z, 100000));
-        byte[] blockData = new byte[parentVol];
+        short[] blockData = new short[parentVol];
 
         // Process each parent block independently
         for (int bz = 0; bz < numBlocksZ; bz++) {
@@ -121,7 +121,7 @@ public class Compressor {
 
                     // Check if entire block is monochromatic
                     boolean mono = true;
-                    byte firstVal = blockData[0];
+                    short firstVal = blockData[0];
                     for (int i = 1; i < parentVol; i++) {
                         if (blockData[i] != firstVal) {
                             mono = false;
@@ -175,7 +175,7 @@ public class Compressor {
         return totalRegions;
     }
 
-    private static List<Region> solveBlock(byte[] block, int px, int py, int pz, boolean fastOnly) {
+    private static List<Region> solveBlock(short[] block, int px, int py, int pz, boolean fastOnly) {
         if (fastOnly) {
             return solveFallback(block, px, py, pz);
         }
@@ -217,7 +217,7 @@ public class Compressor {
         }
 
         // Reverse scans run the forward solver on the block mirrored along all axes.
-        byte[] mirrored = new byte[vol];
+        short[] mirrored = new short[vol];
         for (int i = 0; i < vol; i++) mirrored[i] = block[vol - 1 - i];
 
         // Strategy C: Dynamic Max-Volume Greedy, forward and reverse (3D only;
@@ -287,14 +287,14 @@ public class Compressor {
         return best;
     }
 
-    private static List<Region> bestOrFallback(List<List<Region>> candidates, byte[] block, int px, int py, int pz) {
+    private static List<Region> bestOrFallback(List<List<Region>> candidates, short[] block, int px, int py, int pz) {
         List<Region> best = smallest(candidates);
         return best != null ? best : solveFallback(block, px, py, pz);
     }
 
     // Always terminates quickly with a valid partition: one X->Y->Z greedy pass,
     // where each box stops growing in Y and Z once the hard deadline has passed.
-    private static List<Region> solveFallback(byte[] block, int px, int py, int pz) {
+    private static List<Region> solveFallback(short[] block, int px, int py, int pz) {
         int run = ++runId;
         int plane = px * py;
         List<Region> out = new ArrayList<>();
@@ -306,7 +306,7 @@ public class Compressor {
                     int idx = z * plane + y * px + x;
                     if (visitedBuffer[idx] == run) continue;
                     if (grow && (++tick & 63) == 0) grow = !hardExpired();
-                    byte c = block[idx];
+                    short c = block[idx];
                     int w = 1, h = 1, d = 1;
                     while (x + w < px && block[idx + w] == c && visitedBuffer[idx + w] != run) w++;
                     if (grow) {
@@ -326,7 +326,7 @@ public class Compressor {
         return out;
     }
 
-    private static boolean freeBox(byte[] block, int start, int w, int h, int px, byte c, int run) {
+    private static boolean freeBox(short[] block, int start, int w, int h, int px, short c, int run) {
         for (int j = 0; j < h; j++) {
             int base = start + j * px;
             for (int i = 0; i < w; i++) {
@@ -337,7 +337,7 @@ public class Compressor {
     }
 
     // Fast-path: Check if every component in block is an exact solid monochromatic cuboid
-    private static List<Region> checkAllSolidComponents(byte[] block, int px, int py, int pz) {
+    private static List<Region> checkAllSolidComponents(short[] block, int px, int py, int pz) {
         int vol = px * py * pz;
         int cRun = ++compRunId;
         List<Region> solidRegions = new ArrayList<>();
@@ -345,7 +345,7 @@ public class Compressor {
 
         for (int i = 0; i < vol; i++) {
             if (compVisited[i] == cRun) continue;
-            byte c = block[i];
+            short c = block[i];
 
             int head = 0, tail = 0;
             compQueue[tail++] = i;
@@ -432,7 +432,7 @@ public class Compressor {
 
     // Fast O(1) solver for small components k <= 3 (Gemini 4 Argon & Claude Sonnet insights).
     // Bypasses DFS and tournament completely, resolving singletons, dominoes, and L-trominoes in O(1).
-    private static List<Region> solveSmallComponent(int[] cells, int k, int px, int py, int pz, byte label) {
+    private static List<Region> solveSmallComponent(int[] cells, int k, int px, int py, int pz, short label) {
         if (k == 1) {
             int p = cells[0];
             int plane = px * py;
@@ -508,7 +508,7 @@ public class Compressor {
 
     // Recombine candidates on disjoint monochromatic connected components (GPT-6.2-Astra theorem)
     // Guarantees sum_i min_h n_{ih} <= min_h sum_i n_{ih}
-    private static List<Region> recombineByComponent(List<List<Region>> candidates, byte[] block, int px, int py, int pz) {
+    private static List<Region> recombineByComponent(List<List<Region>> candidates, short[] block, int px, int py, int pz) {
         if (candidates == null || candidates.isEmpty()) return new ArrayList<>();
 
         List<Region> bestWhole = null;
@@ -531,13 +531,13 @@ public class Compressor {
         int cRun = ++compRunId;
         int numComps = 0;
         int[] compSizes = new int[vol];
-        byte[] compLabels = new byte[vol];
+        short[] compLabels = new short[vol];
         int[][] compCellsList = new int[vol][];
 
         for (int i = 0; i < vol; i++) {
             if (compVisited[i] == cRun) continue;
             int compId = numComps++;
-            byte c = block[i];
+            short c = block[i];
 
             int head = 0, tail = 0;
             compQueue[tail++] = i;
@@ -680,7 +680,7 @@ public class Compressor {
     }
 
     // Directional greedy expansion
-    private static List<Region> solveDirectional(byte[] block, int px, int py, int pz, int[] order) {
+    private static List<Region> solveDirectional(short[] block, int px, int py, int pz, int[] order) {
         int tick = 0;
         int currentRun = ++runId;
         List<Region> regions = new ArrayList<>();
@@ -692,7 +692,7 @@ public class Compressor {
                     if (visitedBuffer[idx] == currentRun) continue;
                     if ((++tick & 63) == 0 && softExpired()) return null;
 
-                    byte c = block[idx];
+                    short c = block[idx];
                     int w = 1, h = 1, d = 1;
 
                     for (int dim : order) {
@@ -763,7 +763,7 @@ public class Compressor {
     }
 
     // Dynamic Best-Axis / Max-Volume Greedy
-    private static List<Region> solveDynamicMaxVol(byte[] block, int px, int py, int pz) {
+    private static List<Region> solveDynamicMaxVol(short[] block, int px, int py, int pz) {
         int tick = 0;
         int currentRun = ++runId;
         List<Region> regions = new ArrayList<>();
@@ -781,7 +781,7 @@ public class Compressor {
                     if (visitedBuffer[idx] == currentRun) continue;
                     if ((++tick & 63) == 0 && softExpired()) return null;
 
-                    byte c = block[idx];
+                    short c = block[idx];
                     int bestVol = 0;
                     int bw = 1, bh = 1, bd = 1;
 
@@ -863,7 +863,7 @@ public class Compressor {
     private static int[] runXBuffer = new int[0];
 
     // Largest Box First with 1D Run-Length Acceleration
-    private static List<Region> solveLargestBoxFirst(byte[] block, int px, int py, int pz) {
+    private static List<Region> solveLargestBoxFirst(short[] block, int px, int py, int pz) {
         int currentRun = ++runId;
         List<Region> regions = new ArrayList<>();
         int volTotal = px * py * pz;
@@ -892,7 +892,7 @@ public class Compressor {
         while (unvisited > 0) {
             int bestVol = 0;
             int bx = 0, by = 0, bz = 0, bw = 0, bh = 0, bd = 0;
-            byte bestLabel = 0;
+            short bestLabel = 0;
 
             if (softExpired()) return null;
             for (int z = 0; z < pz; z++) {
@@ -900,7 +900,7 @@ public class Compressor {
                     for (int x = 0; x < px; x++) {
                         int idx = (z * py + y) * px + x;
                         if (visitedBuffer[idx] == currentRun) continue;
-                        byte c = block[idx];
+                        short c = block[idx];
 
                         if (pz == 1) {
                             int minW = px - x;
@@ -979,7 +979,7 @@ public class Compressor {
     }
 
     // Guillotine DP for small 2D blocks
-    private static List<Region> solveGuillotine2D(byte[] block, int px, int py) {
+    private static List<Region> solveGuillotine2D(short[] block, int px, int py) {
         int[][][][] memoCost = new int[px + 1][py + 1][px + 1][py + 1];
         int[][][][] memoCut = new int[px + 1][py + 1][px + 1][py + 1];
 
@@ -991,7 +991,7 @@ public class Compressor {
                         int y2 = y1 + h;
 
                         // Check if monochromatic
-                        byte first = block[y1 * px + x1];
+                        short first = block[y1 * px + x1];
                         boolean mono = true;
                         for (int y = y1; y < y2; y++) {
                             int base = y * px;
@@ -1043,10 +1043,10 @@ public class Compressor {
         return result;
     }
 
-    private static void reconstructGuillotine2D(int x1, int y1, int x2, int y2, byte[] block, int px, int[][][][] memoCut, List<Region> result) {
+    private static void reconstructGuillotine2D(int x1, int y1, int x2, int y2, short[] block, int px, int[][][][] memoCut, List<Region> result) {
         int cut = memoCut[x1][y1][x2][y2];
         if (cut == 0) {
-            byte label = block[y1 * px + x1];
+            short label = block[y1 * px + x1];
             result.add(new Region(x1, y1, 0, x2 - x1, y2 - y1, 1, label));
             return;
         }
@@ -1089,7 +1089,7 @@ public class Compressor {
             int n = regions.size();
             for (int i = 0; i < n; i++) {
                 Region A = regions.get(i);
-                byte c = A.label;
+                short c = A.label;
 
                 for (int sDim = 0; sDim < numDims; sDim++) {
                     for (int aDim = 0; aDim < numDims; aDim++) {

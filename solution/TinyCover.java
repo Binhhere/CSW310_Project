@@ -13,9 +13,9 @@ public final class TinyCover {
 
     public static final class Box {
         public final int x0, y0, z0, w, h, d;
-        public final byte label;
+        public final short label;
 
-        public Box(int x0, int y0, int z0, int w, int h, int d, byte label) {
+        public Box(int x0, int y0, int z0, int w, int h, int d, short label) {
             this.x0 = x0; this.y0 = y0; this.z0 = z0;
             this.w = w; this.h = h; this.d = d;
             this.label = label;
@@ -159,7 +159,7 @@ public final class TinyCover {
         }
     }
 
-    public void emitTo(List<Compressor.Region> out, byte label) {
+    public void emitTo(List<Compressor.Region> out, short label) {
         for (int i = 0; i < best; i++) {
             long m = answer[i];
             int x0 = Integer.MAX_VALUE, y0 = Integer.MAX_VALUE, z0 = Integer.MAX_VALUE;
@@ -178,7 +178,7 @@ public final class TinyCover {
         ThreadLocal.withInitial(TinyCover::new);
 
     public static List<Compressor.Region> solveTinyComponent(
-        int[] compCells, int compSize, int px, int py, int pz, byte label) {
+        int[] compCells, int compSize, int px, int py, int pz, short label) {
         TinyCover tc = LOCAL.get();
         int nb = tc.solve(compCells, compSize, px, py, 1024);
         List<Compressor.Region> out = new ArrayList<>(nb);

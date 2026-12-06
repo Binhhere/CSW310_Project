@@ -45,7 +45,7 @@ public class Main {
         model.pz = pz;
 
         // Read tag,label pairs until blank line
-        Map<Integer, Byte> tagIds = new HashMap<>();
+        Map<Integer, Short> tagIds = new HashMap<>();
         List<String> labels = new ArrayList<>();
         while (true) {
             String line = scanner.readLine();
@@ -56,7 +56,7 @@ public class Main {
             if (commaIdx < 0) throw new IOException("Missing comma in tag mapping");
             String tag = line.substring(0, commaIdx).trim();
             String label = line.substring(commaIdx + 1).trim();
-            if (tag.codePointCount(0, tag.length()) != 1 || label.isEmpty()) {
+            if (tag.codePointCount(0, tag.length()) != 1 || label.isEmpty() || label.indexOf(',') >= 0) {
                 throw new IOException("Invalid tag mapping: " + line);
             }
             int id = labels.indexOf(label);
@@ -64,7 +64,8 @@ public class Main {
                 id = labels.size();
                 labels.add(label);
             }
-            tagIds.put(tag.codePointAt(0), (byte) id);
+            if (id > Short.MAX_VALUE) throw new IOException("Too many distinct labels: " + labels.size());
+            tagIds.put(tag.codePointAt(0), (short) id);
         }
         byte[][] labelBytes = new byte[labels.size()][];
         for (int id = 0; id < labels.size(); id++) {
@@ -73,21 +74,23 @@ public class Main {
 
         // Read grid cells
         int totalCells = X * Y * Z;
-        model.grid = new byte[totalCells];
+        model.grid = new short[totalCells];
 
         for (int z = 0; z < Z; z++) {
             // Slices in 3D might be separated by blank lines
             for (int y = 0; y < Y; y++) {
                 String row = scanner.readLine();
+                if (row != null) row = row.trim();
                 while (row != null && row.trim().isEmpty()) {
                     row = scanner.readLine();
+                    if (row != null) row = row.trim();
                 }
                 if (row == null) throw new IOException("Missing grid row");
                 int baseOffset = (z * Y + y) * X;
                 int x = 0;
                 for (int offset = 0; offset < row.length();) {
                     int tag = row.codePointAt(offset);
-                    Byte id = tagIds.get(tag);
+                    Short id = tagIds.get(tag);
                     if (id == null) throw new IOException("Unknown grid tag U+" + Integer.toHexString(tag));
                     if (x == X) throw new IOException("Grid row too long");
                     model.grid[baseOffset + x++] = id;
@@ -103,7 +106,7 @@ public class Main {
         // Output regions
         boolean is2D = (Z == 1);
         for (Compressor.Region r : regions) {
-            byte[] label = labelBytes[r.label & 0xFF];
+            byte[] label = labelBytes[r.label];
             if (is2D) {
                 writer.writeInt(r.x);
                 writer.writeChar(',');

@@ -14,7 +14,7 @@ public final class BlockCache {
 
     private static final int TABLE_SIZE = 4096; // 4K direct-mapped slots
     private static final long[] hashes = new long[TABLE_SIZE];
-    private static final byte[][] blockCopies = new byte[TABLE_SIZE][];
+    private static final short[][] blockCopies = new short[TABLE_SIZE][];
     private static final int[] dims = new int[TABLE_SIZE * 3]; // px, py, pz
     @SuppressWarnings("unchecked")
     private static final List<Compressor.Region>[] cachedRegions = new List[TABLE_SIZE];
@@ -37,25 +37,25 @@ public final class BlockCache {
         return k;
     }
 
-    private static long hash64(byte[] data, int len, int px, int py, int pz) {
+    private static long hash64(short[] data, int len, int px, int py, int pz) {
         long h = 0xcbf29ce484222325L;
         h = (h ^ px) * 0x100000001b3L;
         h = (h ^ py) * 0x100000001b3L;
         h = (h ^ pz) * 0x100000001b3L;
         for (int i = 0; i < len; i++) {
-            h = (h ^ (data[i] & 0xFF)) * 0x100000001b3L;
+            h = (h ^ (data[i] & 0xFFFF)) * 0x100000001b3L;
         }
         return fmix64(h);
     }
 
-    public static List<Compressor.Region> find(byte[] block, int px, int py, int pz) {
+    public static List<Compressor.Region> find(short[] block, int px, int py, int pz) {
         int vol = px * py * pz;
         long h = hash64(block, vol, px, py, pz);
         int slot = (int) (h & (TABLE_SIZE - 1));
 
         if (hashes[slot] == h && cachedRegions[slot] != null) {
             if (dims[slot * 3] == px && dims[slot * 3 + 1] == py && dims[slot * 3 + 2] == pz) {
-                byte[] copy = blockCopies[slot];
+                short[] copy = blockCopies[slot];
                 if (copy != null && copy.length == vol && Arrays.equals(block, copy)) {
                     // Exact collision-proof cache hit!
                     // Return fresh instances with parent-local coordinates
@@ -72,7 +72,7 @@ public final class BlockCache {
         return null;
     }
 
-    public static void put(byte[] block, int px, int py, int pz, List<Compressor.Region> regions) {
+    public static void put(short[] block, int px, int py, int pz, List<Compressor.Region> regions) {
         if (regions == null || regions.size() > 1024) return;
         int vol = px * py * pz;
         if (vol > 8192) return; // Keep memory strictly bounded

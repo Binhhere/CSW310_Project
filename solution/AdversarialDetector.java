@@ -12,7 +12,7 @@ public final class AdversarialDetector {
     public static final int TYPE_NORMAL = 0;
     public static final int TYPE_CHECKERBOARD = 1;
 
-    public static int detect(byte[] block, int px, int py, int pz) {
+    public static int detect(short[] block, int px, int py, int pz) {
         int vol = px * py * pz;
         if (vol <= 16) return TYPE_NORMAL;
 
@@ -61,7 +61,7 @@ public final class AdversarialDetector {
         return TYPE_NORMAL;
     }
 
-    public static List<Compressor.Region> solveCheckerboard(byte[] block, int px, int py, int pz) {
+    public static List<Compressor.Region> solveCheckerboard(short[] block, int px, int py, int pz) {
         int vol = px * py * pz;
         List<Compressor.Region> regions = new ArrayList<>(vol);
         for (int z = 0; z < pz; z++) {
@@ -70,7 +70,7 @@ public final class AdversarialDetector {
                 int x = 0;
                 while (x < px) {
                     int start = x++;
-                    byte label = block[base + start];
+                    short label = block[base + start];
                     while (x < px && block[base + x] == label) x++;
                     regions.add(new Compressor.Region(start, y, z, x - start, 1, 1, label));
                 }

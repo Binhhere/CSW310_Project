@@ -34,7 +34,7 @@ An ultra-high-performance spatial block compressor and standalone validation sui
 3. **Extreme Low-Level Engineering**:
    - **Flat 1D Byte Array**: Contiguous memory layout ($4.0 \text{ MiB}$ for 4M cells), maximizing CPU L3 cache locality.
    - **Epoch-Based Visited Buffer**: Reuses a single `int[]` buffer via monotonic timestamping (`runId++`), eliminating array allocation and clearing overhead.
-   - **Buffered UTF-8 I/O**: Each Unicode tag maps to a one-byte label ID. Output reuses the UTF-8 bytes of each label name.
+   - **Buffered UTF-8 I/O**: Each Unicode tag maps to a 16-bit label ID. Output reuses the UTF-8 bytes of each label name.
    - **Adaptive Time-Budget Watchdog**: Prevents timeout on adversarial maps by checking 2.2s/3.0s limits inside blocks.
 
 ---

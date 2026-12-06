@@ -18,7 +18,7 @@ public final class DualLowerBound {
     private static int[] ey = new int[0];
     private static int[] ez = new int[0];
 
-    public static int compute(byte[] block, int px, int py, int pz) {
+    public static int compute(short[] block, int px, int py, int pz) {
         int vol = px * py * pz;
         if (ex.length < vol) {
             ex = new int[vol];
@@ -32,7 +32,7 @@ public final class DualLowerBound {
                 int base = (z * py + y) * px;
                 int x = 0;
                 while (x < px) {
-                    byte c = block[base + x];
+                    short c = block[base + x];
                     int start = x;
                     while (x < px && block[base + x] == c) {
                         x++;
@@ -51,7 +51,7 @@ public final class DualLowerBound {
                 int y = 0;
                 while (y < py) {
                     int idx = (z * py + y) * px + x;
-                    byte c = block[idx];
+                    short c = block[idx];
                     int start = y;
                     while (y < py && block[(z * py + y) * px + x] == c) {
                         y++;
@@ -73,7 +73,7 @@ public final class DualLowerBound {
                     int z = 0;
                     while (z < pz) {
                         int idx = (z * py + y) * px + x;
-                        byte c = block[idx];
+                        short c = block[idx];
                         int start = z;
                         while (z < pz && block[(z * py + y) * px + x] == c) {
                             z++;
