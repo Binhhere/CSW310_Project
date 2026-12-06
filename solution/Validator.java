@@ -1,4 +1,5 @@
 import java.io.*;
+import java.nio.charset.StandardCharsets;
 import java.util.*;
 
 /**
@@ -64,8 +65,8 @@ public class Validator {
     }
 
     public static boolean validate(InputStream inStream, InputStream outStream, String inputName, String outputName) throws IOException {
-        BufferedReader inReader = new BufferedReader(new InputStreamReader(inStream));
-        BufferedReader outReader = new BufferedReader(new InputStreamReader(outStream));
+        BufferedReader inReader = new BufferedReader(new InputStreamReader(inStream, StandardCharsets.UTF_8));
+        BufferedReader outReader = new BufferedReader(new InputStreamReader(outStream, StandardCharsets.UTF_8));
 
         // 1. Parse Input
         String header = inReader.readLine();
@@ -98,8 +99,7 @@ public class Validator {
         }
 
         // Read tag mappings
-        Map<Character, String> tagToLabel = new HashMap<>();
-        Map<String, Character> labelToTag = new HashMap<>();
+        Map<Integer, String> tagToLabel = new HashMap<>();
         String line;
         while ((line = inReader.readLine()) != null) {
             line = line.trim();
@@ -109,14 +109,17 @@ public class Validator {
                 System.err.println("[FAIL] Invalid tag mapping: " + line);
                 return false;
             }
-            char tag = parts[0].trim().charAt(0);
+            String tag = parts[0].trim();
             String label = parts[1].trim();
-            tagToLabel.put(tag, label);
-            labelToTag.put(label, tag);
+            if (tag.codePointCount(0, tag.length()) != 1 || label.isEmpty()) {
+                System.err.println("[FAIL] Invalid tag mapping: " + line);
+                return false;
+            }
+            tagToLabel.put(tag.codePointAt(0), label);
         }
 
         int totalCells = X * Y * Z;
-        byte[] grid = new byte[totalCells];
+        String[] grid = new String[totalCells];
 
         // Read grid cells
         for (int z = 0; z < Z; z++) {
@@ -130,13 +133,22 @@ public class Validator {
                     return false;
                 }
                 row = row.trim();
-                if (row.length() != X) {
-                    System.err.println("[FAIL] Row length mismatch at z=" + z + ", y=" + y + ": expected " + X + ", got " + row.length());
+                int width = row.codePointCount(0, row.length());
+                if (width != X) {
+                    System.err.println("[FAIL] Row length mismatch at z=" + z + ", y=" + y + ": expected " + X + ", got " + width);
                     return false;
                 }
                 int base = (z * Y + y) * X;
+                int offset = 0;
                 for (int x = 0; x < X; x++) {
-                    grid[base + x] = (byte) row.charAt(x);
+                    int tag = row.codePointAt(offset);
+                    String label = tagToLabel.get(tag);
+                    if (label == null) {
+                        System.err.printf("[FAIL] Unknown input tag at (%d, %d, %d)%n", x, y, z);
+                        return false;
+                    }
+                    grid[base + x] = label;
+                    offset += Character.charCount(tag);
                 }
             }
         }
@@ -155,7 +167,7 @@ public class Validator {
             if (recLine.isEmpty()) continue;
             lineNum++;
 
-            String[] parts = recLine.split(",");
+            String[] parts = recLine.split(",", -1);
             if (parts.length != expectedFields) {
                 System.err.printf("[FAIL] Line %d: Invalid field count (expected %d, got %d): %s\n",
                         lineNum, expectedFields, parts.length, recLine);
@@ -199,7 +211,7 @@ public class Validator {
             }
 
             // Global model bounds check
-            if (rx + rw > X || ry + rh > Y || rz + rd > Z) {
+            if (rx > X - rw || ry > Y - rh || rz > Z - rd) {
                 System.err.printf("[FAIL] Line %d: Region out of model bounds [%d, %d, %d]: %s\n",
                         lineNum, X, Y, Z, recLine);
                 return false;
@@ -219,13 +231,6 @@ public class Validator {
                 return false;
             }
 
-            // Label mapping check
-            if (!labelToTag.containsKey(rLabel)) {
-                System.err.printf("[FAIL] Line %d: Unknown label '%s' not in tag mappings: %s\n", lineNum, rLabel, recLine);
-                return false;
-            }
-            byte expectedTagByte = (byte) labelToTag.get(rLabel).charValue();
-
             // Coverage and exact content check
             for (int dz = 0; dz < rd; dz++) {
                 int cz = rz + dz;
@@ -241,12 +246,9 @@ public class Validator {
                         coverage[idx] = 1;
                         coveredCellsCount++;
 
-                        byte actualTagByte = grid[idx];
-                        if (actualTagByte != expectedTagByte) {
-                            char actualChar = (char) actualTagByte;
-                            String actualLabel = tagToLabel.getOrDefault(actualChar, String.valueOf(actualChar));
-                            System.err.printf("[FAIL] Line %d: Label mismatch at cell (%d, %d, %d): region label '%s', cell tag '%s' ('%s')\n",
-                                    lineNum, rx + dx, cy, cz, rLabel, actualChar, actualLabel);
+                        if (!rLabel.equals(grid[idx])) {
+                            System.err.printf("[FAIL] Line %d: Label mismatch at cell (%d, %d, %d): region label '%s', expected '%s'%n",
+                                    lineNum, rx + dx, cy, cz, rLabel, grid[idx]);
                             return false;
                         }
                     }

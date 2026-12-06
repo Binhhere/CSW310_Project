@@ -1,7 +1,12 @@
-import java.io.InputStream;
+import java.io.BufferedReader;
+import java.io.InputStreamReader;
 import java.io.OutputStream;
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 
 /**
  * Main entry point for the Spatial Block Compressor.
@@ -13,7 +18,7 @@ public class Main {
 
     public static void main(String[] args) throws Exception {
         Compressor.startClock();
-        FastScanner scanner = new FastScanner(System.in);
+        BufferedReader scanner = new BufferedReader(new InputStreamReader(System.in, StandardCharsets.UTF_8), 65536);
         FastWriter writer = new FastWriter(System.out);
 
         // Read header line: x_count,y_count,z_count,parent_x,parent_y,parent_z
@@ -40,20 +45,30 @@ public class Main {
         model.pz = pz;
 
         // Read tag,label pairs until blank line
+        Map<Integer, Byte> tagIds = new HashMap<>();
+        List<String> labels = new ArrayList<>();
         while (true) {
             String line = scanner.readLine();
             if (line == null || line.trim().isEmpty()) {
                 break;
             }
             int commaIdx = line.indexOf(',');
-            if (commaIdx != -1) {
-                String tagStr = line.substring(0, commaIdx).trim();
-                String labelStr = line.substring(commaIdx + 1).trim();
-                if (!tagStr.isEmpty()) {
-                    char tagChar = tagStr.charAt(0);
-                    model.tagToLabel[tagChar] = labelStr;
-                }
+            if (commaIdx < 0) throw new IOException("Missing comma in tag mapping");
+            String tag = line.substring(0, commaIdx).trim();
+            String label = line.substring(commaIdx + 1).trim();
+            if (tag.codePointCount(0, tag.length()) != 1 || label.isEmpty()) {
+                throw new IOException("Invalid tag mapping: " + line);
             }
+            int id = labels.indexOf(label);
+            if (id < 0) {
+                id = labels.size();
+                labels.add(label);
+            }
+            tagIds.put(tag.codePointAt(0), (byte) id);
+        }
+        byte[][] labelBytes = new byte[labels.size()][];
+        for (int id = 0; id < labels.size(); id++) {
+            labelBytes[id] = labels.get(id).getBytes(StandardCharsets.UTF_8);
         }
 
         // Read grid cells
@@ -67,11 +82,18 @@ public class Main {
                 while (row != null && row.trim().isEmpty()) {
                     row = scanner.readLine();
                 }
-                if (row == null) break;
+                if (row == null) throw new IOException("Missing grid row");
                 int baseOffset = (z * Y + y) * X;
-                for (int x = 0; x < X; x++) {
-                    model.grid[baseOffset + x] = (byte) row.charAt(x);
+                int x = 0;
+                for (int offset = 0; offset < row.length();) {
+                    int tag = row.codePointAt(offset);
+                    Byte id = tagIds.get(tag);
+                    if (id == null) throw new IOException("Unknown grid tag U+" + Integer.toHexString(tag));
+                    if (x == X) throw new IOException("Grid row too long");
+                    model.grid[baseOffset + x++] = id;
+                    offset += Character.charCount(tag);
                 }
+                if (x != X) throw new IOException("Grid row too short");
             }
         }
 
@@ -81,10 +103,7 @@ public class Main {
         // Output regions
         boolean is2D = (Z == 1);
         for (Compressor.Region r : regions) {
-            String label = model.tagToLabel[r.label & 0xFF];
-            if (label == null) {
-                label = String.valueOf((char) r.label);
-            }
+            byte[] label = labelBytes[r.label & 0xFF];
             if (is2D) {
                 writer.writeInt(r.x);
                 writer.writeChar(',');
@@ -94,7 +113,7 @@ public class Main {
                 writer.writeChar(',');
                 writer.writeInt(r.h);
                 writer.writeChar(',');
-                writer.writeString(label);
+                writer.writeLabel(label);
                 writer.writeChar('\n');
             } else {
                 writer.writeInt(r.x);
@@ -109,7 +128,7 @@ public class Main {
                 writer.writeChar(',');
                 writer.writeInt(r.d);
                 writer.writeChar(',');
-                writer.writeString(label);
+                writer.writeLabel(label);
                 writer.writeChar('\n');
             }
         }
@@ -117,46 +136,10 @@ public class Main {
         writer.flush();
     }
 
-    public static class FastScanner {
-        private final InputStream in;
-        private final byte[] buffer = new byte[65536];
-        private int head = 0;
-        private int tail = 0;
-
-        public FastScanner(InputStream in) {
-            this.in = in;
-        }
-
-        private int readByte() throws IOException {
-            if (head >= tail) {
-                head = 0;
-                tail = in.read(buffer, 0, buffer.length);
-                if (tail <= 0) return -1;
-            }
-            return buffer[head++];
-        }
-
-        public String readLine() throws IOException {
-            StringBuilder sb = new StringBuilder();
-            int c = readByte();
-            if (c == -1) return null;
-            while (c != -1 && c != '\n' && c != '\r') {
-                sb.append((char) c);
-                c = readByte();
-            }
-            if (c == '\r') {
-                int next = readByte();
-                if (next != '\n' && next != -1) {
-                    head--;
-                }
-            }
-            return sb.toString();
-        }
-    }
-
     public static class FastWriter {
         private final OutputStream out;
         private final byte[] buffer = new byte[65536];
+        private final byte[] digits = new byte[12];
         private int ptr = 0;
 
         public FastWriter(OutputStream out) {
@@ -168,11 +151,10 @@ public class Main {
             buffer[ptr++] = (byte) c;
         }
 
-        public void writeString(String s) throws IOException {
-            int len = s.length();
-            for (int i = 0; i < len; i++) {
+        public void writeLabel(byte[] label) throws IOException {
+            for (byte b : label) {
                 if (ptr >= buffer.length) flush();
-                buffer[ptr++] = (byte) s.charAt(i);
+                buffer[ptr++] = b;
             }
         }
 
@@ -185,15 +167,14 @@ public class Main {
                 writeChar('-');
                 v = -v;
             }
-            char[] digits = new char[12];
             int pos = 0;
             while (v > 0) {
-                digits[pos++] = (char) ('0' + (v % 10));
+                digits[pos++] = (byte) ('0' + (v % 10));
                 v /= 10;
             }
             for (int i = pos - 1; i >= 0; i--) {
                 if (ptr >= buffer.length) flush();
-                buffer[ptr++] = (byte) digits[i];
+                buffer[ptr++] = digits[i];
             }
         }
 

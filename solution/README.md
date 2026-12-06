@@ -47,7 +47,7 @@ Run `java Main`, piping an input map into standard input and capturing standard 
 java Main < ../tests/0.in > output.out
 
 # On Windows PowerShell:
-Get-Content "..\tests\0.in" | java Main > output.out
+cmd /c "java Main < ..\tests\0.in > output.out"
 ```
 
 ### 3. Running the Validator
@@ -56,8 +56,8 @@ The validator can verify an existing output file or read directly from a pipelin
 # Validate using an input file and output file:
 java Validator ../tests/0.in output.out
 
-# Or validate directly from the compressor pipeline:
-Get-Content "..\tests\2.in" | java Main | java Validator "..\tests\2.in"
+# Or validate directly from the compressor pipeline on Windows PowerShell:
+cmd /c "java Main < ..\tests\2.in | java Validator ..\tests\2.in"
 ```
 
 The validator returns exit code `0` on success and `1` on failure, making it ideal for automated evaluation scripts.
@@ -66,26 +66,17 @@ The validator returns exit code `0` on success and `1` on failure, making it ide
 
 ## Public Test Verification
 
-To run and validate all 16 public test cases automatically:
+From `solution/`, run all 16 graded public inputs or pass individual input paths:
 ```bash
-python -c "
-import subprocess, glob, os
-
-tests = [f'{i}.in' for i in range(2, 18)]
-for t in tests:
-    in_path = os.path.join('../tests', t)
-    with open(in_path, 'rb') as f_in:
-        out = subprocess.run(['java', 'Main'], input=f_in.read(), capture_output=True).stdout
-    val = subprocess.run(['java', 'Validator', in_path], input=out, capture_output=True)
-    status = 'PASS' if val.returncode == 0 else 'FAIL'
-    regs = len([l for l in out.decode('utf-8').splitlines() if l.strip()])
-    print(f'{t:6s}: {regs:6d} regions -> {status}')
-"
+java Grader
+java Grader ../tests/0.in ../tests/1.in
 ```
+
+The grader starts a fresh JVM for each input and measures elapsed time including startup, input and output. It enforces the five-second limit, checks the compressor exit code, and then runs the validator to report coverage, region count and compression ratio. The grader exits with status 1 if any map fails.
 
 ---
 
 ## Resource Limits & Compliance
-- **Execution Time**: The largest test case ($4,194,304$ cells) took **1.1 seconds** (median of 5, i7-10510U) (strict limit: 5.0 seconds).
-- **Source Size**: Uncompressed Java sources combine to **~91 KiB** (strict limit: 1 MiB / 1,048,576 bytes).
+- **Execution Time**: The largest test case ($4,194,304$ cells) took **1.32 seconds** (median of 5, i7-10510U) (strict limit: 5.0 seconds).
+- **Source Size**: Uncompressed Java sources total about 93 KiB (limit: 1 MiB / 1,048,576 bytes).
 - **Standard Library**: Strict compliance; no third-party packages or non-standard APIs.

@@ -5,9 +5,7 @@ import java.util.List;
  * Single-pass O(V) Adversarial Pattern Detector for CSW310.
  * Designed by Frontier Models "fan" & "gpt-5.6-sol-medium" on Arena.ai.
  *
- * Immunizes the compressor against adversarial benchmark traps:
- * 1. High-frequency checkerboards (tau > 0.95) -> instant unit-box emission.
- * 2. Near-solid blocks with sparse defects (phi >= 0.99) -> defect isolation.
+ * Near-checkerboard blocks are partitioned into same-label runs along X.
  */
 public final class AdversarialDetector {
 
@@ -54,8 +52,6 @@ public final class AdversarialDetector {
 
         if (totalAdj > 0) {
             double tau = (double) diffAdj / totalAdj;
-            // Claude Sonnet 5.5 safeguard: tightened threshold to >= 0.985
-            // Ensures embedded solid rods/plates are not prematurely pulverized into unit cells.
             if (tau >= 0.985) {
                 // Adversarial high-frequency checkerboard / noise
                 return TYPE_CHECKERBOARD;
@@ -70,9 +66,13 @@ public final class AdversarialDetector {
         List<Compressor.Region> regions = new ArrayList<>(vol);
         for (int z = 0; z < pz; z++) {
             for (int y = 0; y < py; y++) {
-                for (int x = 0; x < px; x++) {
-                    int idx = (z * py + y) * px + x;
-                    regions.add(new Compressor.Region(x, y, z, 1, 1, 1, block[idx]));
+                int base = (z * py + y) * px;
+                int x = 0;
+                while (x < px) {
+                    int start = x++;
+                    byte label = block[base + start];
+                    while (x < px && block[base + x] == label) x++;
+                    regions.add(new Compressor.Region(start, y, z, x - start, 1, 1, label));
                 }
             }
         }

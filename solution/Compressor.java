@@ -38,9 +38,7 @@ public class Compressor {
     public static class Model {
         public int X, Y, Z;
         public int px, py, pz;
-        public String[] tagToLabel = new String[65536];
         public byte[] grid; // size X * Y * Z
-        public int numLabels = 0;
 
         public int idx(int x, int y, int z) {
             return (z * Y + y) * X + x;

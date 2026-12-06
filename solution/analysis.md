@@ -22,7 +22,7 @@ Because no region may cross parent block boundaries, the global optimization pro
 1. **Monochromatic Fast-Path**: If all cells in block $B$ share the same label, the block is instantaneously compressed into a single region of size $p_x \times p_y \times p_z$ in $O(1)$ allocations.
 2. **Block cache**: a block byte-identical to one solved earlier reuses its regions (`BlockCache`).
 3. **All-solid fast path**: if every face-connected component of one label fills its bounding box, one region per component is optimal and is emitted directly.
-4. **Checkerboard fast path** (`AdversarialDetector`): if at least 98.5% of neighbouring cell pairs differ (blocks over 16 cells), unit cells are emitted. Valid, but not always optimal.
+4. **Checkerboard fast path** (`AdversarialDetector`): if at least 98.5% of neighbouring cell pairs differ (blocks over 16 cells), emit maximal same-label X-runs in each row and slice. Each cell is covered once in $O(V)$ time. For a $64 \times 64$ checkerboard with a uniform first row, this produces 4,033 regions, down from 4,096 singletons.
 5. **Lower bound** (`DualLowerBound`): for each cell, the product of its maximal same-label runs along X, Y and Z bounds the volume of any region containing it. Summing the reciprocals and rounding up gives a lower bound on the region count. A candidate that meets it is optimal, so the tournament stops.
 6. **Tournament candidates**:
    - Guillotine DP in 2D for $V \le 256$ (best partition obtainable by recursive full cuts).
@@ -47,10 +47,10 @@ The data structures are deliberately chosen for cache locality, minimal memory f
 2. **Timestamped visited buffer (`int[]`, length $V$)**: a cell is visited when its entry equals the current `runId`, so starting a new strategy needs only `runId++`. Buffers are sized to the actual parent volume.
 3. **Compact Region Structure (`Compressor.Region`)**:
    - Stores primitive coordinates $(x, y, z)$, dimensions $(w, h, d)$, and label byte `label`.
-4. **Buffered I/O (`FastScanner` & `FastWriter`)**:
+4. **Buffered UTF-8 I/O**:
    - Standard Java `Scanner` and `System.out.println` incur significant boxing and synchronization overhead.
-   - Our custom `FastScanner` streams 64 KiB chunks directly from `System.in`, parsing ASCII bytes into integer coordinates on the fly.
-   - `FastWriter` maintains a 64 KiB byte buffer that formats integers directly into ASCII byte sequences without string instantiations.
+   - A buffered UTF-8 reader decodes each row. One Unicode code point represents one cell. Tags with the same mapped name share a byte ID, so the grid still needs one byte per cell.
+   - `FastWriter` formats integers as ASCII in a 64 KiB output buffer and reuses each label's encoded UTF-8 bytes.
 5. **Bitmask Exact Cover Engine (`TinyCover.java`)**:
    - For irregular monochromatic connected components with $|C| \le 64$, cells map directly to bits in a 64-bit `long` mask.
    - Validates candidate cuboids in $O(1)$ bitwise operations: candidate mask $m = ge[i] \ \& \ le[j]$, valid iff $\operatorname{popcount}(m) = \operatorname{vol}(p_i, p_j)$.
@@ -157,7 +157,7 @@ During research and development, several competing algorithmic paradigms were ev
 | :--- | :--- | :--- | :--- |
 | **Naive Raster Greedy (Baseline)** | Fixed $X \to Y \to Z$ expansion order. | Very fast, simple. | Highly sub-optimal; prematurely cuts large rectangular features, causing severe fragmentation. |
 | **Exact Rectilinear Bipartite Matching** | Chords between concave vertices mapped to maximum independent set. | Theoretically optimal for 2D simple rectilinear polygons. | Exact in 2D but does not extend to 3D; not integrated because our standalone version took about 1.2 s on `8.in`. A candidate for future work. |
-| **Global Guillotine DP (Large Blocks)** | Full recursive slicing cut dynamic programming on arbitrary blocks. | Guarantees optimal slicing partition. | State space for $32 \times 32$ is $136^2 \approx 18,500$ states; for 3D $32 \times 32 \times 16$, states explode past $10^7$, causing timeout. Used only for $V \le 256$. |
+| **Global Guillotine DP (Large Blocks)** | Full recursive slicing cut dynamic programming on arbitrary blocks. | Guarantees optimal slicing partition. | A length-32 axis has $32 \cdot 33 / 2 = 528$ nonempty intervals. A $32 \times 32$ block has $528^2 = 278{,}784$ subrectangles. A depth of 16 multiplies this by 136. The implementation uses this DP only in 2D for $V \le 256$. |
 | **ILP / Exact Set Cover Solver** | Integer Linear Programming formulation of all maximal cuboids. | Yields global optimum. | Exponential time complexity; cannot scale past tiny 8x8 grids within the 5s limit. |
 | **Multi-Strategy Tournament (Adopted)** | Evaluates 10+ orthogonal heuristics per block, chooses best, applies pairwise merge. | Matches or beats the baseline on every public test; handles 2D and 3D. | Requires careful engineering of scratch buffers to maintain speed. |
 
@@ -165,26 +165,26 @@ During research and development, several competing algorithmic paradigms were ev
 
 ## 8. Public Benchmark Results
 
-All public test cases (`2.in` through `17.in`) were evaluated on the standalone Java program (`java Main`), verified with `java Validator`. Runtimes are the median of 5 runs including JVM startup and I/O (Intel Core i7-10510U, Windows 10, Java 25). Compression ratio is regions / cells.
+All public test cases (`2.in` through `17.in`) were evaluated on the standalone Java program (`java Main`), verified with `java Validator`. Counts and runtimes are the respective medians of five timed Grader runs including JVM startup and I/O (Intel Core i7-10510U, Windows 10, Java 25). Compression ratio is regions / cells. All 80 runs passed. On 17.in the time governor produced 24,776 regions in four runs and 24,791 in one.
 
 | Dataset | Dimensions ($X \times Y \times Z$) | Total Cells | Baseline Regions | Our Regions | Absolute Difference | Relative Change | Compression Ratio | Runtime (ms) | Correctness |
 | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
-| **2.in** | $4 \times 4 \times 1$ | 16 | 11 | **9** | -2 | **-18.2%** | 0.5625 | 90 ms | PASS |
-| **3.in** | $24 \times 16 \times 1$ | 384 | 18 | **18** | 0 | 0.0% | 0.0469 | 89 ms | PASS |
-| **4.in** | $32 \times 16 \times 1$ | 512 | 20 | **18** | -2 | **-10.0%** | 0.0352 | 98 ms | PASS |
-| **5.in** | $64 \times 48 \times 1$ | 3,072 | 294 | **294** | 0 | 0.0% | 0.0957 | 139 ms | PASS |
-| **6.in** | $64 \times 64 \times 1$ | 4,096 | 272 | **272** | 0 | 0.0% | 0.0664 | 99 ms | PASS |
-| **7.in** | $512 \times 512 \times 1$ | 262,144 | 37,497 | **37,150** | -347 | **-0.9%** | 0.1417 | 863 ms | PASS |
-| **8.in** | $2048 \times 2048 \times 1$ | 4,194,304 | 311,551 | **310,963** | -588 | **-0.2%** | 0.0741 | 1083 ms | PASS |
-| **9.in** | $120 \times 72 \times 1$ | 8,640 | 630 | **628** | -2 | **-0.3%** | 0.0727 | 271 ms | PASS |
-| **10.in** | $2 \times 2 \times 2$ | 8 | 6 | **5** | -1 | **-16.7%** | 0.6250 | 105 ms | PASS |
-| **11.in** | $12 \times 8 \times 8$ | 768 | 8 | **8** | 0 | 0.0% | 0.0104 | 113 ms | PASS |
-| **12.in** | $12 \times 8 \times 8$ | 768 | 32 | **32** | 0 | 0.0% | 0.0417 | 110 ms | PASS |
-| **13.in** | $12 \times 8 \times 8$ | 768 | 14 | **14** | 0 | 0.0% | 0.0182 | 111 ms | PASS |
-| **14.in** | $16 \times 16 \times 8$ | 2,048 | 18 | **18** | 0 | 0.0% | 0.0088 | 102 ms | PASS |
-| **15.in** | $32 \times 32 \times 12$ | 12,288 | 1,014 | **1,001** | -13 | **-1.3%** | 0.0815 | 141 ms | PASS |
-| **16.in** | $128 \times 128 \times 16$ | 262,144 | 9,346 | **9,170** | -176 | **-1.9%** | 0.0350 | 582 ms | PASS |
-| **17.in** | $256 \times 256 \times 16$ | 1,048,576 | 25,161 | **24,776** | -385 | **-1.5%** | 0.0236 | 1420 ms | PASS |
+| **2.in** | $4 \times 4 \times 1$ | 16 | 11 | **9** | -2 | **-18.2%** | 0.5625 | 106 ms | PASS |
+| **3.in** | $24 \times 16 \times 1$ | 384 | 18 | **18** | 0 | 0.0% | 0.0469 | 98 ms | PASS |
+| **4.in** | $32 \times 16 \times 1$ | 512 | 20 | **18** | -2 | **-10.0%** | 0.0352 | 124 ms | PASS |
+| **5.in** | $64 \times 48 \times 1$ | 3,072 | 294 | **294** | 0 | 0.0% | 0.0957 | 204 ms | PASS |
+| **6.in** | $64 \times 64 \times 1$ | 4,096 | 272 | **272** | 0 | 0.0% | 0.0664 | 139 ms | PASS |
+| **7.in** | $512 \times 512 \times 1$ | 262,144 | 37,497 | **37,150** | -347 | **-0.9%** | 0.1417 | 1084 ms | PASS |
+| **8.in** | $2048 \times 2048 \times 1$ | 4,194,304 | 311,551 | **310,963** | -588 | **-0.2%** | 0.0741 | 1322 ms | PASS |
+| **9.in** | $120 \times 72 \times 1$ | 8,640 | 630 | **628** | -2 | **-0.3%** | 0.0727 | 346 ms | PASS |
+| **10.in** | $2 \times 2 \times 2$ | 8 | 6 | **5** | -1 | **-16.7%** | 0.6250 | 118 ms | PASS |
+| **11.in** | $12 \times 8 \times 8$ | 768 | 8 | **8** | 0 | 0.0% | 0.0104 | 127 ms | PASS |
+| **12.in** | $12 \times 8 \times 8$ | 768 | 32 | **32** | 0 | 0.0% | 0.0417 | 124 ms | PASS |
+| **13.in** | $12 \times 8 \times 8$ | 768 | 14 | **14** | 0 | 0.0% | 0.0182 | 123 ms | PASS |
+| **14.in** | $16 \times 16 \times 8$ | 2,048 | 18 | **18** | 0 | 0.0% | 0.0088 | 111 ms | PASS |
+| **15.in** | $32 \times 32 \times 12$ | 12,288 | 1,014 | **1,001** | -13 | **-1.3%** | 0.0815 | 169 ms | PASS |
+| **16.in** | $128 \times 128 \times 16$ | 262,144 | 9,346 | **9,170** | -176 | **-1.9%** | 0.0350 | 638 ms | PASS |
+| **17.in** | $256 \times 256 \times 16$ | 1,048,576 | 25,161 | **24,776** | -385 | **-1.5%** | 0.0236 | 1978 ms | PASS |
 
 **Distance from the 2D optimum.** An independent exact solver (concave vertices and maximum independent chords by bipartite matching) gives these minima: we match it on `2.in`-`6.in` and `9.in`; on `7.in` we use 37,150 against 37,129, and on `8.in` 310,963 against 307,876. The larger gap comes from 32 x 32 parents, where the guillotine DP and Largest-Box-First are disabled.
 
@@ -263,5 +263,5 @@ All AI-generated concepts were subjected to empirical and mathematical verificat
 Our solution for the CSW310 Spatial Block Compression Challenge balances compression efficiency and execution speed:
 - **100% Correctness**: Passed all public tests with zero gaps, zero overlaps, and strict parent containment.
 - **Superior Compression**: Surpasses `BaselineBasicCompression` on test cases (e.g., -18.2% on `2.in`, -16.7% on `10.in`, -347 regions on `7.in`, -588 on `8.in`, -385 on `17.in`).
-- **Speed**: 4.19 million cells in about 1.1 s on our machine, with an in-block time governor.
-- **Robust Codebase**: Clean, idiomatic Java using standard library primitives, consuming ~91 KiB of source code (far below the 1 MiB limit).
+- **Speed**: 4.19 million cells in about 1.32 s on our machine, with an in-block time governor.
+- **Source size**: About 93 KiB of Java standard-library code, including the validator and timed grader, within the 1 MiB limit.
