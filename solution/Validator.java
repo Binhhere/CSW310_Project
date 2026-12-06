@@ -104,7 +104,7 @@ public class Validator {
         while ((line = inReader.readLine()) != null) {
             line = line.trim();
             if (line.isEmpty()) break;
-            String[] parts = line.split(",");
+            String[] parts = line.split(",", -1);
             if (parts.length != 2) {
                 System.err.println("[FAIL] Invalid tag mapping: " + line);
                 return false;

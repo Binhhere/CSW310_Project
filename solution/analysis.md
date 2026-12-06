@@ -20,7 +20,7 @@ subject to:
 Because no region may cross parent block boundaries, the global optimization problem decouples into $\frac{X}{p_x} \times \frac{Y}{p_y} \times \frac{Z}{p_z}$ mutually independent subproblems. Within each parent block $B$, our engine executes an **Adaptive Multi-Strategy Tournament**:
 
 1. **Monochromatic Fast-Path**: If all cells in block $B$ share the same label, the block is instantaneously compressed into a single region of size $p_x \times p_y \times p_z$ in $O(1)$ allocations.
-2. **Block cache**: a block byte-identical to one solved earlier reuses its regions (`BlockCache`).
+2. **Block cache**: a block whose cells are identical (same dimensions and 16-bit label ids) to one solved earlier reuses its regions (`BlockCache`).
 3. **All-solid fast path**: if every face-connected component of one label fills its bounding box, one region per component is optimal and is emitted directly.
 4. **Checkerboard fast path** (`AdversarialDetector`): if at least 98.5% of neighbouring cell pairs differ (blocks over 16 cells), emit maximal same-label X-runs in each row and slice. Each cell is covered once in $O(V)$ time. For a $64 \times 64$ checkerboard with a uniform first row, this produces 4,033 regions, down from 4,096 singletons.
 5. **Lower bound** (`DualLowerBound`): for each cell, the product of its maximal same-label runs along X, Y and Z bounds the volume of any region containing it. Summing the reciprocals and rounding up gives a lower bound on the region count. A candidate that meets it is optimal, so the tournament stops.
@@ -39,23 +39,23 @@ Because no region may cross parent block boundaries, the global optimization pro
 
 The data structures are deliberately chosen for cache locality, minimal memory footprint, and reuse of scratch buffers:
 
-1. **Flat 1D Byte Grid (`byte[] grid`)**:
+1. **Flat 1D Label Grid (`short[] grid`)**:
    - Rather than allocating millions of object references or multi-dimensional arrays (`char[][][]`), the entire 3D model is backed by a single contiguous 1D array of size $X \cdot Y \cdot Z$.
    - Spatial indexing follows row-major order:
      $$\text{index}(x, y, z) = (z \cdot Y + y) \cdot X + x$$
-   - For the maximum allowed map of 4,194,304 cells, `grid` consumes exactly **4.0 MiB** of heap memory.
+   - For the maximum allowed map of 4,194,304 cells, `grid` stores one 16-bit label id per cell (2 bytes) and consumes exactly **8.0 MiB** of heap memory.
 2. **Timestamped visited buffer (`int[]`, length $V$)**: a cell is visited when its entry equals the current `runId`, so starting a new strategy needs only `runId++`. Buffers are sized to the actual parent volume.
 3. **Compact Region Structure (`Compressor.Region`)**:
-   - Stores primitive coordinates $(x, y, z)$, dimensions $(w, h, d)$, and label byte `label`.
+   - Stores primitive coordinates $(x, y, z)$, dimensions $(w, h, d)$, and 16-bit label id `label` (`short`).
 4. **Buffered UTF-8 I/O**:
    - Standard Java `Scanner` and `System.out.println` incur significant boxing and synchronization overhead.
-   - A buffered UTF-8 reader decodes each row. One Unicode code point represents one cell. Tags with the same mapped name share a byte ID, so the grid still needs one byte per cell.
+   - A buffered UTF-8 reader decodes each row. One Unicode code point represents one cell. Tags with the same mapped name share a 16-bit label ID (up to 32,767 labels), so the grid needs two bytes per cell.
    - `FastWriter` formats integers as ASCII in a 64 KiB output buffer and reuses each label's encoded UTF-8 bytes.
 5. **Bitmask Exact Cover Engine (`TinyCover.java`)**:
    - For irregular monochromatic connected components with $|C| \le 64$, cells map directly to bits in a 64-bit `long` mask.
    - Validates candidate cuboids in $O(1)$ bitwise operations: candidate mask $m = ge[i] \ \& \ le[j]$, valid iff $\operatorname{popcount}(m) = \operatorname{vol}(p_i, p_j)$.
    - Solves minimum exact cover via branch-and-bound with independent set witness lower bounding and a 1,024-node budget. If the budget runs out, the greedy incumbent is returned.
-6. **Block cache (`BlockCache.java`)**: 4,096 direct-mapped slots keyed by an FNV-1a hash with a MurmurHash3 finalizer. Dimensions and all cell bytes are compared before reuse, so a hash collision cannot return a wrong answer. Blocks over 8,192 cells or 1,024 regions are not cached.
+6. **Block cache (`BlockCache.java`)**: 4,096 direct-mapped slots keyed by an FNV-1a hash with a MurmurHash3 finalizer. Dimensions and all cell label ids (`short` values) are compared before reuse, so a hash collision cannot return a wrong answer. Blocks over 8,192 cells or 1,024 regions are not cached.
 
 ---
 
@@ -119,8 +119,8 @@ The whole algorithm is **not** linear in general. If $V$ is bounded by a constan
 
 ## 5. Space Complexity
 
-- Grid: $N$ bytes (4 MiB at $N=4{,}194{,}304$).
-- Scratch buffers, all sized to the parent: block bytes plus `int` arrays for visited, component and run-length data and three lower-bound extents, at most 8 integer arrays: $O(V)$, about 128 MiB when $V=N$ maximum.
+- Grid: $2N$ bytes as a `short[]` (8 MiB at $N=4{,}194{,}304$).
+- Scratch buffers, all sized to the parent: a `short[]` block copy plus `int` arrays for visited, component and run-length data and three lower-bound extents, at most 8 integer arrays: $O(V)$, about 128 MiB when $V=N$ maximum.
 - Guillotine table: $O(p_x^2p_y^2)$, only when $V \le 256$.
 - Candidates: $O(V)$ regions each, with a constant number of candidates. Above 1,500,000 stored regions only the best is kept.
 - Output: $O(N)$ region objects in the worst case.
@@ -235,7 +235,8 @@ The competition evaluation places equal importance on **execution speed** (total
 2. **3D budget**: 3D carries 70% of the compression score, so it gets the larger limit.
 3. **Measured ablation of candidates**: the original reverse scans still grew boxes towards positive axes, into cells already taken, and never won a block on the public tests. Mirroring them saved 697 regions on the public tests (`8.in`: 311,551 to 310,963; `17.in`: 24,856 to 24,776). In 2D, removing the best-axis greedy changed no count on the public tests or four generated maps, so it was dropped for speed. In 3D, removing it added 2-4 regions on three of four generated maps, so it was kept.
 4. **Time governor**: without in-block checks, several legal 4,194,304-cell stress maps exceeded 5 s (up to 15.1 s). With them, all 13 stress maps finished in 1.1-3.2 s in our run and passed the validator. Some maps still reach the limit and so give up some compression.
-5. **Limitation**: a wall-clock limit depends on the grading machine. Under heavy machine load we did observe public tests exceeding the normal time or losing compression.
+5. **Run-to-run variation**: the time-budget watchdog cuts work by wall clock, so on large maps the region count can vary slightly between runs. The output always stays valid, but the section 8 numbers may differ slightly when re-run.
+6. **Limitation**: a wall-clock limit depends on the grading machine. Under heavy machine load we did observe public tests exceeding the normal time or losing compression.
 
 ---
 
