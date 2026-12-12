@@ -2,10 +2,9 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * Single-pass O(V) Adversarial Pattern Detector for CSW310.
- * Designed by Frontier Models "fan" & "gpt-5.6-sol-medium" on Arena.ai.
- *
- * Near-checkerboard blocks are partitioned into same-label runs along X.
+ * Single-pass O(V) high-frequency transition detector.
+ * Near-checkerboard blocks (transition ratio >= 0.985) are partitioned directly
+ * into maximal same-label runs along X.
  */
 public final class AdversarialDetector {
 

@@ -70,6 +70,9 @@ public class Validator {
 
         // 1. Parse Input
         String header = inReader.readLine();
+        if (header != null && !header.isEmpty() && header.charAt(0) == '\uFEFF') {
+            header = header.substring(1);
+        }
         if (header == null || header.trim().isEmpty()) {
             System.err.println("[FAIL] Empty input file header.");
             return false;

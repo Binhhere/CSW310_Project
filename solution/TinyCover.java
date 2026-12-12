@@ -3,11 +3,9 @@ import java.util.Arrays;
 import java.util.List;
 
 /**
- * Ultra-fast zero-allocation Exact Cover bitmask solver for components <= 64 cells.
- * Designed by GPT-6.2-Astra-Max for CSW310 Spatial Block Compression Challenge.
- *
- * Guarantees provably minimal cuboid partitions for irregular contours,
- * L-shapes, and pinwheel cycles in < 50 microseconds.
+ * Zero-allocation 64-bit bitmask exact-cover solver for components of <= 64 cells.
+ * Uses branch-and-bound with independent-set lower bounding under bounded node
+ * budgets, returning the greedy incumbent whenever a budget is exhausted.
  */
 public final class TinyCover {
 

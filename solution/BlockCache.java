@@ -26,7 +26,7 @@ public final class BlockCache {
     }
 
     // MurmurHash3 64-bit finalizer (fmix64).
-    // Eliminates FNV-1a low-bit alignment vulnerability identified by Gemini 4 Argon.
+    // Eliminates FNV-1a low-bit alignment bias on power-of-two slot indexing.
     // Uniformly scatters all 64 bits of entropy across the 4096 direct-mapped slots.
     private static long fmix64(long k) {
         k ^= k >>> 33;

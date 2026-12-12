@@ -8,7 +8,7 @@
   2. **Lý Trần Thu Ngân** - Student ID: `2231200132` (Email: `ngan.lytranthu.cit22@eiu.edu.vn`)
   3. **Trần Thị Ngọc Thủy** - Student ID: `2131200044` (Email: `thuy.tranthingoc.cit21@eiu.edu.vn`)
 - **Language**: Java (Standard Library only, Java 11+)
-- **License**: MIT License (see LICENSE)
+- **License**: MIT License
 
 ---
 
@@ -27,7 +27,8 @@ This solution implements a high-performance spatial block compressor and standal
    - Iterative Pairwise Merging / Consolidation post-processor
 3. `Validator.java`: Rigorous standalone validator that checks exact reconstruction, zero gaps, zero overlaps, label fidelity, and parent boundary containment.
 4. Support classes: `BlockCache`, `DualLowerBound`, `AdversarialDetector`, `TinyCover`.
-5. `analysis.md`: Detailed algorithm analysis report covering complexity, data structures, correctness proofs, benchmark results, and baseline comparisons.
+5. `Grader.java`: Standalone timed grading tool that runs each input in a fresh JVM, enforces the 5-second limit, and validates outputs with `Validator`.
+6. `analysis.md`: Detailed algorithm analysis report covering complexity, data structures, correctness proofs, benchmark results, and baseline comparisons.
 
 ---
 

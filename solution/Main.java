@@ -23,6 +23,9 @@ public class Main {
 
         // Read header line: x_count,y_count,z_count,parent_x,parent_y,parent_z
         String headerLine = scanner.readLine();
+        if (headerLine != null && !headerLine.isEmpty() && headerLine.charAt(0) == '\uFEFF') {
+            headerLine = headerLine.substring(1);
+        }
         if (headerLine == null || headerLine.trim().isEmpty()) {
             writer.flush();
             return;

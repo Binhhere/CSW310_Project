@@ -48,6 +48,7 @@ public class Compressor {
     // Reusable scratch buffers per thread/run to achieve zero-allocation inner loops
     private static int[] visitedBuffer = new int[0];
     private static int runId = 1;
+    private static short[] mirroredBuffer = new short[0];
 
     // Component decomposition scratch buffers
     private static int[] compVisited = new int[0];
@@ -95,7 +96,10 @@ public class Compressor {
 
         TinyCover.resetGlobalBudget();
         BlockCache.clear();
-        List<Region> totalRegions = new ArrayList<>(Math.min(X * Y * Z, 100000));
+        boolean singleParent = (numBlocksX == 1 && numBlocksY == 1 && numBlocksZ == 1);
+        List<Region> totalRegions = singleParent
+            ? new ArrayList<>(0)
+            : new ArrayList<>(Math.min(X * Y * Z, 100000));
         short[] blockData = new short[parentVol];
 
         // Process each parent block independently
@@ -153,6 +157,14 @@ public class Compressor {
                             bestBlockRegions = consolidateBlock(bestBlockRegions, px, py, pz);
                         }
                     } catch (Throwable t) {
+                        // Free auxiliary buffers before running the low-memory fallback pass
+                        DualLowerBound.clearBuffers();
+                        mirroredBuffer = new short[0];
+                        compVisited = new int[0];
+                        compQueue = new int[0];
+                        compIdBuffer = new int[0];
+                        runXBuffer = new int[0];
+                        BlockCache.clear();
                         // Valid but less compressed fallback; reported so it is never silent
                         System.err.println("Block fallback: " + t);
                         bestBlockRegions = solveFallback(blockData, px, py, pz);
@@ -160,6 +172,10 @@ public class Compressor {
 
                     // Store in pattern cache (hashing is wasted work once time is up)
                     if (!fastOnly) BlockCache.put(blockData, px, py, pz, bestBlockRegions);
+
+                    if (singleParent) {
+                        return bestBlockRegions;
+                    }
 
                     // Shift coordinates to global map space and add to total
                     for (Region r : bestBlockRegions) {
@@ -182,7 +198,7 @@ public class Compressor {
 
         int vol = px * py * pz;
 
-        // Fast-path 1: If all components in block are solid monochromatic cuboids, emit immediately (Option B recommendation)
+        // Fast-path 1: If all components in block are solid monochromatic cuboids, emit immediately
         List<Region> allSolid = checkAllSolidComponents(block, px, py, pz);
         if (allSolid != null) {
             return allSolid;
@@ -217,7 +233,10 @@ public class Compressor {
         }
 
         // Reverse scans run the forward solver on the block mirrored along all axes.
-        short[] mirrored = new short[vol];
+        if (mirroredBuffer.length != vol) {
+            mirroredBuffer = new short[vol];
+        }
+        short[] mirrored = mirroredBuffer;
         for (int i = 0; i < vol; i++) mirrored[i] = block[vol - 1 - i];
 
         // Strategy C: Dynamic Max-Volume Greedy, forward and reverse (3D only;
@@ -430,7 +449,7 @@ public class Compressor {
         return null;
     }
 
-    // Fast O(1) solver for small components k <= 3 (Gemini 4 Argon & Claude Sonnet insights).
+    // Fast O(1) solver for small components k <= 3.
     // Bypasses DFS and tournament completely, resolving singletons, dominoes, and L-trominoes in O(1).
     private static List<Region> solveSmallComponent(int[] cells, int k, int px, int py, int pz, short label) {
         if (k == 1) {
@@ -506,7 +525,7 @@ public class Compressor {
         return null;
     }
 
-    // Recombine candidates on disjoint monochromatic connected components (GPT-6.2-Astra theorem)
+    // Recombine candidates on disjoint monochromatic connected components.
     // Guarantees sum_i min_h n_{ih} <= min_h sum_i n_{ih}
     private static List<Region> recombineByComponent(List<List<Region>> candidates, short[] block, int px, int py, int pz) {
         if (candidates == null || candidates.isEmpty()) return new ArrayList<>();
@@ -644,7 +663,7 @@ public class Compressor {
         for (int c = 0; c < numComps; c++) {
             if ((c & 63) == 0 && softExpired()) break;
             if (compSizes[c] <= 64 && compCellsList[c] != null) {
-                // Argon & Sonnet O(1) small component resolution for k <= 3
+                // O(1) small component resolution for k <= 3
                 if (compSizes[c] <= 3) {
                     List<Region> fast = solveSmallComponent(compCellsList[c], compSizes[c], px, py, pz, compLabels[c]);
                     if (fast != null) {

@@ -1,13 +1,11 @@
 /**
- * Provable Max-Box-Volume Dual (MBVD) Lower-Bound Calculator for CSW310.
- * Designed by Frontier Model "fan" on Arena.ai.
+ * Provable Max-Box-Volume Dual (MBVD) lower-bound calculator.
  *
  * Computes in linear time O(V):
  *   LB_MBVD = ceil( sum_{v in V} 1 / (e_x(v) * e_y(v) * e_z(v)) ) <= OPT
  *
- * Guarantees a mathematically tight lower bound. When any candidate
- * achieves regions.size() <= LB, the tournament terminates immediately
- * with proven optimality, cutting redundant search time by up to 40%.
+ * Guarantees a valid lower bound using 64-bit fixed-point arithmetic. When any
+ * candidate achieves regions.size() <= LB_MBVD, the tournament stops early.
  */
 public final class DualLowerBound {
 
@@ -17,6 +15,12 @@ public final class DualLowerBound {
     private static int[] ex = new int[0];
     private static int[] ey = new int[0];
     private static int[] ez = new int[0];
+
+    public static void clearBuffers() {
+        ex = new int[0];
+        ey = new int[0];
+        ez = new int[0];
+    }
 
     public static int compute(short[] block, int px, int py, int pz) {
         int vol = px * py * pz;
@@ -100,6 +104,9 @@ public final class DualLowerBound {
         long lb = (scaledSum >> FP_SHIFT);
         if ((scaledSum & (FP_ONE - 1L)) != 0) {
             lb++;
+        }
+        if (vol > 262_144) {
+            clearBuffers();
         }
         return (int) lb;
     }
